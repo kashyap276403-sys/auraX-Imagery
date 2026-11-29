@@ -6,6 +6,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -138,7 +139,9 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
 
     // ---- Files ----
 
-    fun root(): File = if (Environment.isExternalStorageManager()) Environment.getExternalStorageDirectory()
+    fun allFiles(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+
+    fun root(): File = if (allFiles()) Environment.getExternalStorageDirectory()
     else (context.getExternalFilesDir(null) ?: context.filesDir)
 
     /** Root ke bahar jaane wala path (../) mana. */
@@ -155,7 +158,7 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
         val items = (dir.listFiles() ?: emptyArray())
             .sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() }).take(200)
             .map { mapOf("name" to it.name, "path" to it.canonicalPath.removePrefix(rootPath).trimStart('/'), "dir" to it.isDirectory, "size" to (if (it.isFile) it.length() else 0L)) }
-        val note = if (Environment.isExternalStorageManager()) "" else " (sirf hub ka apna folder; poori storage ke liye 'All files access' dein)"
+        val note = if (allFiles()) "" else " (sirf hub ka apna folder; poori storage ke liye 'All files access' dein)"
         return HubReply(true, "${items.size} items$note", mapOf("items" to items))
     }
 

@@ -52,10 +52,12 @@ class HubActivity : Activity() {
         col.addView(state)
 
         col.addView(button("1. Permissions do (camera + notification)") {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS), 1)
+            requestPermissions(
+                if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.CAMERA), 1,
+            )
         })
-        col.addView(button("2. Poori storage ka access (File Browser ke liye)") {
-            if (!Environment.isExternalStorageManager()) startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        col.addView(button("2. Poori storage ka access (File Browser, Android 11+)") {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         })
         col.addView(button("3. Battery restriction hatao") {
             val pm = getSystemService(PowerManager::class.java)
