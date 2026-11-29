@@ -125,6 +125,6 @@ class Remote(private val core: HubCore) {
     }
 
     companion object {
-        const val HELP = "Commands: /status /siren on|off /photo front|rear /say text /on|/off light|fan|night|cooler /guard off|silent|siren /files [path] /get path"
+        const val HELP = "Commands: /status /siren on|off /photo front|rear /torch on|off /say text /on|/off light|fan|night|cooler /guard off|silent|siren /files [path] /get path"
     }
 }

@@ -15,6 +15,7 @@ enum class Cmd(val wire: String) {
     GUARD("guard"),         // args: mode = off | silent | siren
     SIREN("siren"),         // args: on
     CAMERA("camera"),       // args: which = rear | front
+    TORCH("torch"),         // args: on (hub phone ki flashlight)
     SAY("say"),             // args: text
     FILES("files"),         // args: path
     FILE_SEND("file_send"), // args: path, delete (bool)
@@ -173,6 +174,7 @@ object TelegramGuard {
             "status" -> Cmd.STATUS to emptyMap()
             "siren" -> Cmd.SIREN to mapOf("on" to (rest.lowercase() != "off"))
             "photo" -> Cmd.CAMERA to mapOf("which" to if (rest.lowercase().startsWith("f")) "front" else "rear")
+            "torch" -> Cmd.TORCH to mapOf("on" to (rest.lowercase() != "off"))
             "say" -> if (rest.isEmpty()) null else Cmd.SAY to mapOf("text" to rest)
             "guard" -> Cmd.GUARD to mapOf("mode" to when (rest.lowercase()) { "siren" -> GuardMode.SIREN; "silent" -> GuardMode.SILENT; else -> GuardMode.OFF })
             "files" -> Cmd.FILES to mapOf("path" to rest)

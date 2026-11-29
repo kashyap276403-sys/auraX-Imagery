@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
@@ -96,6 +98,7 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
                 }
                 Cmd.SIREN -> if (args["on"] == true) { siren.start(); HubReply(true, "Siren ON") } else { siren.stop(); HubReply(true, "Siren OFF") }
                 Cmd.CAMERA -> doCamera(args["which"] == "front")
+                Cmd.TORCH -> doTorch(args["on"] == true)
                 Cmd.SAY -> doSay((args["text"] as? String).orEmpty())
                 Cmd.FILES -> doFiles((args["path"] as? String).orEmpty())
                 Cmd.FILE_SEND -> doFileSend((args["path"] as? String).orEmpty(), args["delete"] == true)
@@ -124,6 +127,23 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
         val f = c.capture(front) ?: return HubReply(false, "Photo nahi khichi (camera permission / hub app kholkar service chalu karein)")
         val sent = telegram.sendFile(f, true, "${if (front) "Front" else "Rear"} camera")
         return HubReply(true, if (sent) "Photo Telegram par bheji" else "Photo hub par save hui (Telegram set nahi / fail)", mapOf("file" to f.name))
+    }
+
+    /** Hub phone ki flashlight (peeche wala flash). */
+    private fun doTorch(on: Boolean): HubReply {
+        val cm = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        val id = try {
+            cm.cameraIdList.firstOrNull {
+                val c = cm.getCameraCharacteristics(it)
+                c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true && c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+            }
+        } catch (e: Exception) { null } ?: return HubReply(false, "Hub phone mein torch (flash) nahi mila")
+        return try {
+            cm.setTorchMode(id, on)
+            HubReply(true, "Torch ${if (on) "ON" else "OFF"}")
+        } catch (e: Exception) {
+            HubReply(false, "Torch nahi chali (camera abhi busy ho sakta hai)")
+        }
     }
 
     private fun doSay(text: String): HubReply {
