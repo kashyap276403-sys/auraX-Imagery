@@ -44,13 +44,67 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Tests + debug APK
-        run: gradle :hubproto:test testDebugUnitTest :hub:assembleDebug --stacktrace
+      # Signing key: GitHub Secrets ho to wahi (HUB_KEYSTORE_B64 / HUB_KEYSTORE_PASSWORD / HUB_KEY_ALIAS),
+      # warna ek baar banakar Actions cache mein rakhi jaati hai taaki agle builds usi key se sign hon
+      # (update purane app ke upar chadhe). Cache hat jaye to nayi key banti hai: tab pehle purana Hub uninstall karna.
+      - name: Restore signing key cache
+        uses: actions/cache@v4
+        with:
+          path: ~/hubkey
+          key: hub-release-key-v1
+      - name: Prepare release keystore
+        env:
+          KS_B64: ${{ secrets.HUB_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.HUB_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.HUB_KEY_ALIAS }}
+        run: |
+          set -e
+          mkdir -p "$HOME/hubkey"
+          KS="$HOME/hubkey/hub-release.jks"
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ]; then
+            echo "$KS_B64" | base64 -d > "$KS"
+            PASS="$KS_PASS"; ALIAS="$KS_ALIAS"
+            echo "Using keystore from secrets"
+          else
+            ALIAS="vishnuhub"
+            if [ ! -f "$KS" ] || [ ! -f "$HOME/hubkey/pass.txt" ]; then
+              PASS="$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 20)"
+              rm -f "$KS"
+              keytool -genkeypair -keystore "$KS" -alias "$ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass "$PASS" -keypass "$PASS" -dname "CN=Vishnu Room Hub, O=Vishnu, C=IN"
+              echo "$PASS" > "$HOME/hubkey/pass.txt"
+              echo "Generated NEW keystore"
+            else
+              echo "Reusing cached keystore"
+            fi
+            PASS="$(cat "$HOME/hubkey/pass.txt")"
+          fi
+          echo "::add-mask::$PASS"
+          {
+            echo "VISHNU_KEYSTORE_PATH=$KS"
+            echo "VISHNU_KEYSTORE_PASSWORD=$PASS"
+            echo "VISHNU_KEY_ALIAS=$ALIAS"
+            echo "VISHNU_KEY_PASSWORD=$PASS"
+          } >> "$GITHUB_ENV"
+      - name: Tests + signed release APK
+        run: gradle :hubproto:test :hub:assembleRelease --stacktrace
+      - name: Verify signature (v1+v2+v3) and testOnly
+        run: |
+          set -e
+          APK="$(ls hub/build/outputs/apk/release/*.apk | head -1)"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/apksigner" verify -v --print-certs "$APK" | tee verify.txt
+          grep -q "v1 scheme (JAR signing): true" verify.txt
+          grep -q "v2 scheme (APK Signature Scheme v2): true" verify.txt
+          grep -q "v3 scheme (APK Signature Scheme v3): true" verify.txt
+          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$APK" | grep -qi "testOnly.*true\|testOnly.*0xffffffff"; then echo "testOnly is TRUE"; exit 1; fi
+          "$BT/aapt2" dump badging "$APK" | grep -E "sdkVersion|targetSdkVersion|package:"
+          cp "$APK" vishnu-room-hub.apk
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
           name: vishnu-room-hub-apk
-          path: hub/build/outputs/apk/debug/*.apk
+          path: vishnu-room-hub.apk
           retention-days: 3
       - name: Publish APK to GitHub Release (quota-free)
         if: github.ref == 'refs/heads/main'
@@ -58,7 +112,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp hub/build/outputs/apk/debug/*.apk vishnu-room-hub.apk
           gh release view latest >/dev/null 2>&1 || gh release create latest --prerelease --title "Latest build" --notes "Auto-updated" --target "$GITHUB_SHA"
           gh release upload latest vishnu-room-hub.apk --clobber
           gh release edit latest --notes "Built from $GITHUB_SHA"

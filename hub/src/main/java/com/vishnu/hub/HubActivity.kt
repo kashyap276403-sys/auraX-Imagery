@@ -29,7 +29,7 @@ class HubActivity : Activity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         cfg = HubConfig(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 80, 40, 80); setBackgroundColor(Color.BLACK) }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 80, 16, 80); setBackgroundColor(Color.BLACK) }
         fun text(t: String, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply { this.text = t; textSize = size; setTextColor(color); setPadding(0, 12, 0, 6) }
         fun button(t: String, onClick: () -> Unit) = Button(this).apply { text = t; setOnClickListener { onClick() } }
         fun field(key: String, hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
@@ -78,7 +78,12 @@ class HubActivity : Activity() {
         }
         col.addView(button("Save settings") { saveFields(); state.text = "Saved." })
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(col) })
+        // Saare controls screen ke left 60% hisse mein; baaki 40% khaali.
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport = true; addView(col) }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Color.BLACK); weightSum = 10f }
+        root.addView(scroll, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 6f))
+        root.addView(android.view.View(this), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 4f))
+        setContentView(root)
         state.text = if (HubService.core != null) "Hub chal raha hai." else "Hub abhi band hai."
     }
 
