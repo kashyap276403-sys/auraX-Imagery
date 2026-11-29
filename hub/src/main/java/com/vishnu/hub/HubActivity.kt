@@ -1,0 +1,93 @@
+package com.vishnu.hub
+
+import android.Manifest
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.vishnu.hubproto.SwitchNames
+
+/** Hub ki setup screen: token dikhao, permissions lo, service chalu karo, optional settings bharo. */
+class HubActivity : Activity() {
+    private lateinit var cfg: HubConfig
+    private val fields = linkedMapOf<String, EditText>()
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        cfg = HubConfig(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 80, 40, 80); setBackgroundColor(Color.BLACK) }
+        fun text(t: String, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply { this.text = t; textSize = size; setTextColor(color); setPadding(0, 12, 0, 6) }
+        fun button(t: String, onClick: () -> Unit) = Button(this).apply { text = t; setOnClickListener { onClick() } }
+        fun field(key: String, hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
+            this.hint = hint; setText(value); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f; setSingleLine()
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            fields[key] = this
+        }
+
+        col.addView(text("Vishnu Room Hub", 26f, Color.parseColor("#22E5FF")))
+        col.addView(text("Is phone ko charger par rakhein. Niche ka Security Token Commander app ke Vault mein 'Room Hub Security Token' mein daalein.", 13f, Color.LTGRAY))
+        col.addView(text("Security Token (dabakar copy):", 12f, Color.GRAY))
+        col.addView(TextView(this).apply {
+            text = cfg.token; textSize = 20f; setTextColor(Color.parseColor("#00E58A")); setTextIsSelectable(true); gravity = Gravity.CENTER; setPadding(0, 16, 0, 16)
+            setOnClickListener {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("hub token", cfg.token))
+                android.widget.Toast.makeText(this@HubActivity, "Copy ho gaya", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        })
+        val state = text("", 13f, Color.LTGRAY)
+        col.addView(state)
+
+        col.addView(button("1. Permissions do (camera + notification)") {
+            requestPermissions(arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS), 1)
+        })
+        col.addView(button("2. Poori storage ka access (File Browser ke liye)") {
+            if (!Environment.isExternalStorageManager()) startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        })
+        col.addView(button("3. Battery restriction hatao") {
+            val pm = getSystemService(PowerManager::class.java)
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        })
+        col.addView(button("START Hub") { saveFields(); HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
+        col.addView(button("STOP Hub") { HubService.stop(this); state.text = "Hub band." })
+
+        col.addView(text("Telegram / Firebase (ya Commander se 'Hub ko settings bhejo')", 13f, Color.LTGRAY))
+        col.addView(field("tg_token", "Telegram Bot Token", cfg.tgToken, true))
+        col.addView(field("tg_owner", "Owner Chat ID", cfg.tgOwner))
+        col.addView(field("firebase", "Firebase Realtime DB URL", cfg.firebase))
+
+        col.addView(text("Switch drivers (HTTP URL, jo relay/plug ko chalaye: Shelly, Tasmota, ESP...)", 13f, Color.LTGRAY))
+        SwitchNames.all.forEach { n ->
+            col.addView(field("sw_${n}_on", "$n ON URL  http://192.168.x.x/...", cfg.switchUrl(n, true)))
+            col.addView(field("sw_${n}_off", "$n OFF URL", cfg.switchUrl(n, false)))
+        }
+        col.addView(button("Save settings") { saveFields(); state.text = "Saved." })
+
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(col) })
+        state.text = if (HubService.core != null) "Hub chal raha hai." else "Hub abhi band hai."
+    }
+
+    private fun saveFields() {
+        fields["tg_token"]?.let { cfg.tgToken = it.text.toString().trim() }
+        fields["tg_owner"]?.let { cfg.tgOwner = it.text.toString().trim() }
+        fields["firebase"]?.let { cfg.firebase = it.text.toString().trim() }
+        SwitchNames.all.forEach { n ->
+            fields["sw_${n}_on"]?.let { cfg.setSwitchUrl(n, true, it.text.toString().trim()) }
+            fields["sw_${n}_off"]?.let { cfg.setSwitchUrl(n, false, it.text.toString().trim()) }
+        }
+        HubService.core?.onConfigChanged?.invoke()
+    }
+}

@@ -1,0 +1,21 @@
+# Gradle / Android
+.gradle/
+build/
+local.properties
+*.apk
+*.aab
+.idea/
+*.iml
+captures/
+.cxx/
+
+# Secrets - kabhi commit nahi karna
+*.jks
+*.keystore
+.env
+.env.*
+secrets.properties
+google-services.json
+
+# base64 keystore
+*.b64
