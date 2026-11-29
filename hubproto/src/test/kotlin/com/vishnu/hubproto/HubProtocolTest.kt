@@ -86,4 +86,25 @@ class HubProtocolTest {
         assertNull(Seal.open(token, "garbage"))
         assertFalse(sealed.contains("abc"))
     }
+
+    /** Firebase RTDB khaali map/array hata deta hai aur keys sort karta hai: signature phir bhi sahi rehna chahiye. */
+    @Test fun survivesFirebaseRoundTrip() {
+        val token = "tok123"
+        for ((cmd, args) in listOf(
+            Cmd.STATUS to emptyMap<String, Any?>(),
+            Cmd.SWITCH to mapOf("on" to false, "name" to "fan"),
+            Cmd.FILES to mapOf("path" to ""),
+            Cmd.SAY to mapOf("text" to "chai \"ready\" है"),
+            Cmd.FILE_SEND to mapOf("path" to "DCIM/a b.jpg", "delete" to true),
+        )) {
+            val sent = Envelope.build(token, cmd, args, 1_000_000L, "id-${cmd.wire}")
+            val stored = Json.parseObject(sent)!!.toMutableMap()
+            if ((stored["args"] as? Map<*, *>)?.isEmpty() == true) stored.remove("args") // RTDB empty map drop
+            val back = Json.write(stored)
+            val v = Envelope.verify(token, back, 1_000_000L, mutableSetOf())
+            assertTrue("$cmd should verify: $v", v is Envelope.Verdict.Ok)
+            assertEquals(cmd, (v as Envelope.Verdict.Ok).cmd)
+            assertEquals(args, v.args)
+        }
+    }
 }

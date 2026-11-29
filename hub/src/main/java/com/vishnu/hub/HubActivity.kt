@@ -82,6 +82,12 @@ class HubActivity : Activity() {
         state.text = if (HubService.core != null) "Hub chal raha hai." else "Hub abhi band hai."
     }
 
+    /** Camera permission baad mein mili to chalti service ko dobara shuru karo (camera type ke saath). */
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (HubService.core != null) { HubService.stop(this); HubService.start(this) }
+    }
+
     private fun saveFields() {
         fields["tg_token"]?.let { cfg.tgToken = it.text.toString().trim() }
         fields["tg_owner"]?.let { cfg.tgOwner = it.text.toString().trim() }
