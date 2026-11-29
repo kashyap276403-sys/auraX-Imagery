@@ -111,7 +111,7 @@ class HubProtocolTest {
     @Test fun torchCommandParsesAndSignsLikeOthers() {
         assertEquals(Cmd.TORCH, Cmd.fromWire("torch"))
         assertEquals(Cmd.TORCH to mapOf<String, Any?>("on" to true), TelegramGuard.parseCommand("/torch on"))
-        assertEquals(Cmd.TORCH to mapOf<String, Any?>("on" to false), TelegramGuard.parseCommand("/torch off@MyBot"))
+        assertEquals(Cmd.TORCH to mapOf<String, Any?>("on" to false), TelegramGuard.parseCommand("/torch@MyBot off"))
         val token = "tok"
         val sent = Envelope.build(token, Cmd.TORCH, mapOf("on" to true), 5_000L, "t1")
         val v = Envelope.verify(token, sent, 5_000L, mutableSetOf())
