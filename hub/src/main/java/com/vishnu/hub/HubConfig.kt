@@ -42,6 +42,12 @@ class HubConfig(context: Context) {
     var firebase: String get() = get("firebase").trimEnd('/'); set(v) = set("firebase", v)
     var guard: String get() = get("guard").ifBlank { "off" }; set(v) = set("guard", v)
 
+    /** Awaaz se control (Hub ka apna mic). Default band: user mic permission dekar khud chalu kare. */
+    var voice: Boolean get() = get("voice") == "1"; set(v) = set("voice", if (v) "1" else "0")
+    /** true: har command se pehle "Vishnu"/"Hub" bolna padega (TV ki awaaz se galti kam). */
+    var wakeRequired: Boolean get() = get("wake_req") != "0"; set(v) = set("wake_req", if (v) "1" else "0")
+    var voiceLang: String get() = get("voice_lang").ifBlank { "hi-IN" }; set(v) = set("voice_lang", v)
+
     fun switchUrl(name: String, on: Boolean) = get("sw_${name}_${if (on) "on" else "off"}")
     fun setSwitchUrl(name: String, on: Boolean, url: String) = set("sw_${name}_${if (on) "on" else "off"}", url)
 }

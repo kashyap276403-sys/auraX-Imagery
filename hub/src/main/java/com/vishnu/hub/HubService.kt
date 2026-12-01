@@ -39,6 +39,7 @@ class HubService : LifecycleService(), SensorEventListener {
     }
 
     private var http: HubHttp? = null
+    private var voice: HubVoice? = null
     private var remoteJobs = mutableListOf<Job>()
     private var wake: PowerManager.WakeLock? = null
     private var sensors: SensorManager? = null
@@ -62,6 +63,8 @@ class HubService : LifecycleService(), SensorEventListener {
             .setContentText("Commands sun raha hai").setOngoing(true).setContentIntent(open).build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+        val micOk = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (micOk && Build.VERSION.SDK_INT >= 30) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         try {
             ServiceCompat.startForeground(this, 1, n, type)
         } catch (e: Exception) {
@@ -69,8 +72,8 @@ class HubService : LifecycleService(), SensorEventListener {
         }
         val c = HubCore(this, HubConfig(this))
         c.cam = Cam(this, this)
-        c.onConfigChanged = { startRemote() }
-        c.onGuardChanged = { applyGuard(it) }
+                c.onGuardChanged = { applyGuard(it) }
+        c.onConfigChanged = { startRemote(); applyVoice() }
         core = c
         http = HubHttp(c).also { it.start() }
         wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vishnuhub:svc").apply { setReferenceCounted(false); acquire() }
@@ -78,6 +81,16 @@ class HubService : LifecycleService(), SensorEventListener {
         sensors = getSystemService(SENSOR_SERVICE) as SensorManager
         startRemote()
         applyGuard(c.guard)
+        applyVoice()
+    }
+
+    /** Settings mein "Awaaz se control" ON ho aur mic permission ho to sunna shuru; warna band. */
+    private fun applyVoice() {
+        val c = core ?: return
+        val want = c.cfg.voice && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (want && voice == null) voice = HubVoice(this, c).also { it.start() }
+        else if (!want) { voice?.stop(); voice = null }
+        c.voiceState = { voice?.state ?: "band" }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -128,6 +141,7 @@ class HubService : LifecycleService(), SensorEventListener {
 
     override fun onDestroy() {
         remoteJobs.forEach { it.cancel() }
+        voice?.stop(); voice = null
         sensors?.unregisterListener(this)
         try { unregisterReceiver(power) } catch (_: Exception) {}
         http?.stop()

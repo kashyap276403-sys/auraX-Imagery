@@ -47,8 +47,20 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var ttsReady = false
+    @Volatile var speaking = false
+    /** Hub bolna shuru kare to awaaz-sunne wala band ho (apni hi awaaz na sune). */
+    @Volatile var onSpeakStart: (() -> Unit)? = null
+    @Volatile var voiceState: () -> String = { "band" }
+    @Volatile var lastHeard: String = ""
+    @Volatile var lastVoiceReply: String = ""
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         if (status == TextToSpeech.SUCCESS) ttsReady = true
+    }.also { t ->
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) { speaking = true; onSpeakStart?.invoke() }
+            override fun onDone(id: String?) { speaking = false }
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) { speaking = false }
+        })
     }
 
     fun shutdown() {
@@ -149,13 +161,61 @@ class HubCore(private val context: Context, val cfg: HubConfig) {
     private fun doSay(text: String): HubReply {
         if (text.isBlank()) return HubReply(false, "Kya bolna hai?")
         if (!ttsReady) return HubReply(false, "Hub ki awaaz abhi taiyar nahi")
-        main.post {
-            val hindi = text.any { it in 'ऀ'..'ॿ' }
-            tts.language = if (hindi) Locale("hi", "IN") else Locale.getDefault()
-            tts.speak(text.take(500), TextToSpeech.QUEUE_ADD, null, "say${System.nanoTime()}")
-        }
+        speak(text)
         return HubReply(true, "Hub speaker par bol raha hai")
     }
+
+    /** Hub ke speaker par bolo. Devanagari ho to hi-IN, warna Hinglish ke liye en-IN. */
+    fun speak(text: String) {
+        if (!ttsReady || text.isBlank()) return
+        lastVoiceReply = text
+        speaking = true
+        main.post {
+            val hindi = text.any { it in 'ऀ'..'ॿ' }
+            tts.language = if (hindi) Locale("hi", "IN") else Locale("en", "IN")
+            tts.speak(text.take(500), TextToSpeech.QUEUE_ADD, null, "say${System.nanoTime()}")
+        }
+    }
+
+    // ---------------- Voice commands ----------------
+
+    /** Awaaz se aayi intent chalao; jawab ka Hindi text lautao (HubVoice use bolta hai). */
+    suspend fun runVoice(i: VoiceIntent): String {
+        suspend fun sw(name: String, on: Boolean) = exec(Cmd.SWITCH, mapOf("name" to name, "on" to on))
+        return when (i) {
+            is VoiceIntent.Switch -> {
+                val r = i.names.map { it to sw(it, i.on) }
+                val bad = r.firstOrNull { !it.second.ok }
+                if (bad == null) VoiceParse.spokenOk(i) else "${VoiceParse.label(bad.first)} nahi chala. ${shortErr(bad.second.msg)}"
+            }
+            is VoiceIntent.AllSwitches -> {
+                val configured = SwitchNames.all.filter { cfg.switchUrl(it, i.on).isNotBlank() }
+                if (configured.isEmpty()) "Koi switch set nahi hai" else {
+                    val bad = configured.count { !sw(it, i.on).ok }
+                    if (bad == 0) VoiceParse.spokenOk(i) else "$bad switch nahi chale"
+                }
+            }
+            is VoiceIntent.GoodNight -> {
+                val a = listOf("light", "fan", "cooler").filter { cfg.switchUrl(it, false).isNotBlank() }.count { !sw(it, false).ok }
+                if (cfg.switchUrl("night", true).isNotBlank()) sw("night", true)
+                if (a == 0) "Shubh ratri. Light aur pankha band" else "Shubh ratri. $a switch nahi chale"
+            }
+            is VoiceIntent.Siren -> exec(Cmd.SIREN, mapOf("on" to i.on)).let { if (it.ok) VoiceParse.spokenOk(i) else it.msg }
+            is VoiceIntent.Torch -> exec(Cmd.TORCH, mapOf("on" to i.on)).let { if (it.ok) VoiceParse.spokenOk(i) else shortErr(it.msg) }
+            is VoiceIntent.Photo -> exec(Cmd.CAMERA, mapOf("which" to if (i.front) "front" else "rear")).let { if (it.ok) VoiceParse.spokenOk(i) else shortErr(it.msg) }
+            is VoiceIntent.Guard -> exec(Cmd.GUARD, mapOf("mode" to i.mode)).let { if (it.ok) VoiceParse.spokenOk(i) else it.msg }
+            is VoiceIntent.Status -> {
+                val s = status()
+                val on = s.switches.filterValues { it }.keys.map { VoiceParse.label(it) }
+                "Battery ${s.battery} percent${if (s.charging) ", charging" else ""}. " + if (on.isEmpty()) "Koi switch chalu nahi" else on.joinToString(" aur ") + " chalu hai"
+            }
+            is VoiceIntent.NeedState -> "${i.names.joinToString(" aur ") { VoiceParse.label(it) }} chalu karun ya band?"
+            is VoiceIntent.WakeOnly -> "Ji, boliye"
+            is VoiceIntent.Unknown -> "Samajh nahi aaya. Jaise bolein: light on karo, ya pankha band karo"
+        }
+    }
+
+    private fun shortErr(m: String) = m.substringBefore('.').take(80)
 
     // ---- Files ----
 

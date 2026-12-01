@@ -51,9 +51,10 @@ class HubActivity : Activity() {
         val state = text("", 13f, Color.LTGRAY)
         col.addView(state)
 
-        col.addView(button("1. Permissions do (camera + notification)") {
+        col.addView(button("1. Permissions do (camera + mic + notification)") {
             requestPermissions(
-                if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS) else arrayOf(Manifest.permission.CAMERA), 1,
+                if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
+                else arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO), 1,
             )
         })
         col.addView(button("2. Poori storage ka access (File Browser, Android 11+)") {
@@ -66,6 +67,28 @@ class HubActivity : Activity() {
         col.addView(button("START Hub") { saveFields(); HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
         col.addView(button("STOP Hub") { HubService.stop(this); state.text = "Hub band." })
 
+        col.addView(text("Awaaz se control (room mein bolkar light/pankha chalao)", 13f, Color.LTGRAY))
+        val voiceState = text("", 12f, Color.GRAY)
+        col.addView(android.widget.CheckBox(this).apply {
+            text = "Voice assistant chalu (mic hamesha sunega)"; setTextColor(Color.WHITE); isChecked = cfg.voice
+            setOnCheckedChangeListener { _, v -> cfg.voice = v; HubService.core?.onConfigChanged?.invoke() }
+        })
+        col.addView(android.widget.CheckBox(this).apply {
+            text = "Pehle 'Vishnu' ya 'Hub' bolna zaroori (TV se galti kam)"; setTextColor(Color.WHITE); isChecked = cfg.wakeRequired
+            setOnCheckedChangeListener { _, v -> cfg.wakeRequired = v }
+        })
+        val langBtn = button("") {}
+        fun langLabel() { langBtn.text = "Bhasha: ${cfg.voiceLang} (badalne ke liye dabayein)" }
+        langBtn.setOnClickListener {
+            cfg.voiceLang = if (cfg.voiceLang == "hi-IN") "en-IN" else "hi-IN"
+            langLabel(); HubService.core?.onConfigChanged?.invoke()
+        }
+        langLabel()
+        col.addView(langBtn)
+        col.addView(text("Misaal: 'Vishnu light on karo', 'pankha band', 'sab band', 'good night', 'battery status', 'siren bajao'", 12f, Color.GRAY))
+        col.addView(voiceState)
+        col.addView(button("Voice test: Hub se bulwao") { HubService.core?.speak("Namaste, main Vishnu hub hoon. Boliye.") ?: run { state.text = "Pehle START Hub dabayein" } })
+
         col.addView(text("Telegram / Firebase (ya Commander se 'Hub ko settings bhejo')", 13f, Color.LTGRAY))
         col.addView(field("tg_token", "Telegram Bot Token", cfg.tgToken, true))
         col.addView(field("tg_owner", "Owner Chat ID", cfg.tgOwner))
@@ -76,6 +99,21 @@ class HubActivity : Activity() {
             col.addView(field("sw_${n}_on", "$n ON URL  http://192.168.x.x/...", cfg.switchUrl(n, true)))
             col.addView(field("sw_${n}_off", "$n OFF URL", cfg.switchUrl(n, false)))
         }
+        col.addView(text("Switch test (pehle URL Save karein):", 12f, Color.GRAY))
+        SwitchNames.all.forEach { n ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            listOf(true, false).forEach { on ->
+                row.addView(button("$n ${if (on) "ON" else "OFF"}") {
+                    saveFields()
+                    val c = HubService.core
+                    if (c == null) state.text = "Pehle START Hub dabayein" else Thread {
+                        val r = kotlinx.coroutines.runBlocking { c.exec(com.vishnu.hubproto.Cmd.SWITCH, mapOf("name" to n, "on" to on)) }
+                        runOnUiThread { state.text = (if (r.ok) "✓ " else "✗ ") + r.msg }
+                    }.start()
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            col.addView(row)
+        }
         col.addView(button("Save settings") { saveFields(); state.text = "Saved." })
 
         // Saare controls screen ke left 60% hisse mein; baaki 40% khaali.
@@ -85,6 +123,15 @@ class HubActivity : Activity() {
         root.addView(android.view.View(this), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 4f))
         setContentView(root)
         state.text = if (HubService.core != null) "Hub chal raha hai." else "Hub abhi band hai."
+        val tick = object : Runnable {
+            override fun run() {
+                val c = HubService.core
+                voiceState.text = if (c == null) "Voice: Hub band" else
+                    "Voice: ${c.voiceState()}" + (if (c.lastHeard.isNotBlank()) "\nSuna: ${c.lastHeard}" else "") + (if (c.lastVoiceReply.isNotBlank()) "\nJawab: ${c.lastVoiceReply}" else "")
+                voiceState.postDelayed(this, 1500)
+            }
+        }
+        voiceState.post(tick)
     }
 
     /** Camera permission baad mein mili to chalti service ko dobara shuru karo (camera type ke saath). */

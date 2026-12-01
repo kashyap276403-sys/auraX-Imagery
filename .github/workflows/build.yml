@@ -87,7 +87,7 @@ jobs:
             echo "VISHNU_KEY_PASSWORD=$PASS"
           } >> "$GITHUB_ENV"
       - name: Tests + signed release APK
-        run: gradle :hubproto:test :hub:assembleRelease --stacktrace
+        run: gradle :hubproto:test :hub:testReleaseUnitTest :hub:assembleRelease --stacktrace
       - name: Verify signature (v1+v2+v3) and testOnly
         run: |
           set -e
