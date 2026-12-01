@@ -64,8 +64,11 @@ class HubActivity : Activity() {
             val pm = getSystemService(PowerManager::class.java)
             if (!pm.isIgnoringBatteryOptimizations(packageName)) startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
-        col.addView(button("START Hub") { saveFields(); HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
-        col.addView(button("STOP Hub") { HubService.stop(this); state.text = "Hub band." })
+        col.addView(button("4. Screen off par bhi sunne ke liye: 'Autostart / Background' allow karo") {
+            try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
+        })
+        col.addView(button("START Hub") { saveFields(); cfg.autoStart = true; HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
+        col.addView(button("STOP Hub") { cfg.autoStart = false; HubService.stop(this); state.text = "Hub band." })
 
         col.addView(text("Awaaz se control (room mein bolkar light/pankha chalao)", 13f, Color.LTGRAY))
         val voiceState = text("", 12f, Color.GRAY)

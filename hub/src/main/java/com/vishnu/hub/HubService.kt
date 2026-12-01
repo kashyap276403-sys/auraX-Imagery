@@ -47,6 +47,11 @@ class HubService : LifecycleService(), SensorEventListener {
     private var lastAlert = 0L
     private var shakes = 0
 
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { voice?.restart() }
+    }
+
     private val power = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             if (i.action == Intent.ACTION_POWER_DISCONNECTED) trigger("Charger nikala gaya")
@@ -78,6 +83,13 @@ class HubService : LifecycleService(), SensorEventListener {
         http = HubHttp(c).also { it.start() }
         wake = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vishnuhub:svc").apply { setReferenceCounted(false); acquire() }
         registerReceiver(power, IntentFilter(Intent.ACTION_POWER_DISCONNECTED))
+        registerReceiver(screen, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) })
+        // Screen off par bhi Wi-Fi jaaga rahe (speech, Telegram, Firebase, switch URLs ke liye).
+        try {
+            @Suppress("DEPRECATION")
+            wifi = (applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager)
+                .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "vishnuhub:wifi").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) {}
         sensors = getSystemService(SENSOR_SERVICE) as SensorManager
         startRemote()
         applyGuard(c.guard)
@@ -96,6 +108,13 @@ class HubService : LifecycleService(), SensorEventListener {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         return START_STICKY
+    }
+
+    /** Recents se swipe karne par bhi service wapas aaye. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val pi = PendingIntent.getService(this, 7, Intent(this, HubService::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        (getSystemService(ALARM_SERVICE) as android.app.AlarmManager).set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 2_000L, pi)
     }
 
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
@@ -144,6 +163,8 @@ class HubService : LifecycleService(), SensorEventListener {
         voice?.stop(); voice = null
         sensors?.unregisterListener(this)
         try { unregisterReceiver(power) } catch (_: Exception) {}
+        try { unregisterReceiver(screen) } catch (_: Exception) {}
+        try { wifi?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
         http?.stop()
         core?.shutdown(); core = null
         wake?.let { if (it.isHeld) it.release() }

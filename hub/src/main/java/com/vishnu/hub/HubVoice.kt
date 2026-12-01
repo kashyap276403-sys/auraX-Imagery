@@ -28,6 +28,19 @@ class HubVoice(private val context: Context, private val core: HubCore) {
     private var lastText = ""
     private var lastAt = 0L
     @Volatile var state: String = "band"; private set
+    @Volatile private var lastReady = System.currentTimeMillis()
+
+    /** Screen on/off par ya atakne par recognizer naya banao (kai phones screen off par use maar dete hain). */
+    fun restart() { if (running) main.post { stopRec(); later(300) } }
+
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (!running) return
+            // 45 s se mic taiyar hi nahi hua to dobara banao.
+            if (!core.speaking && System.currentTimeMillis() - lastReady > 45_000L) { lastReady = System.currentTimeMillis(); stopRec(); listen() }
+            main.postDelayed(this, 15_000L)
+        }
+    }
 
     companion object {
         fun available(c: Context) = SpeechRecognizer.isRecognitionAvailable(c)
@@ -41,6 +54,7 @@ class HubVoice(private val context: Context, private val core: HubCore) {
         failures = 0
         core.onSpeakStart = { main.post { stopRec() } }
         main.post { listen() }
+        main.postDelayed(watchdog, 15_000L)
     }
 
     fun stop() {
@@ -69,7 +83,7 @@ class HubVoice(private val context: Context, private val core: HubCore) {
         if (r == null) { state = "Recognizer nahi bana"; later(5_000); return }
         rec = r
         r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(p: android.os.Bundle?) { state = "sun raha hai"; failures = 0 }
+            override fun onReadyForSpeech(p: android.os.Bundle?) { state = "sun raha hai"; failures = 0; lastReady = System.currentTimeMillis() }
             override fun onResults(b: android.os.Bundle?) {
                 val list = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: arrayListOf()
                 handle(list)

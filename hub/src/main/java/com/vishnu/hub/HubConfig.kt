@@ -48,6 +48,9 @@ class HubConfig(context: Context) {
     var wakeRequired: Boolean get() = get("wake_req") != "0"; set(v) = set("wake_req", if (v) "1" else "0")
     var voiceLang: String get() = get("voice_lang").ifBlank { "hi-IN" }; set(v) = set("voice_lang", v)
 
+    /** START dabane par true, STOP par false: restart ke baad wahi haal. */
+    var autoStart: Boolean get() = get("autostart") == "1"; set(v) = set("autostart", if (v) "1" else "0")
+
     fun switchUrl(name: String, on: Boolean) = get("sw_${name}_${if (on) "on" else "off"}")
     fun setSwitchUrl(name: String, on: Boolean, url: String) = set("sw_${name}_${if (on) "on" else "off"}", url)
 }
