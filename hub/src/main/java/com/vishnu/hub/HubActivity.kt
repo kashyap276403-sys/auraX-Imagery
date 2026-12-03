@@ -29,16 +29,31 @@ class HubActivity : Activity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         cfg = HubConfig(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 80, 16, 80); setBackgroundColor(Color.BLACK) }
-        fun text(t: String, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply { this.text = t; textSize = size; setTextColor(color); setPadding(0, 12, 0, 6) }
-        fun button(t: String, onClick: () -> Unit) = Button(this).apply { text = t; setOnClickListener { onClick() } }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(12), dp(40)); setBackgroundColor(Color.BLACK) }
+        val cyan = Color.parseColor("#00E5FF")
+        fun text(t: String, size: Float = 14f, color: Int = Color.WHITE) = TextView(this).apply { this.text = t; textSize = size; setTextColor(color); setPadding(0, dp(4), 0, dp(4)) }
+        fun shape(fill: Int, stroke: Int, r: Float = 14f) = android.graphics.drawable.GradientDrawable().apply { setColor(fill); cornerRadius = dp(r).toFloat(); setStroke(dp(1f), stroke) }
+        fun button(t: String, primary: Boolean = false, onClick: () -> Unit) = Button(this).apply {
+            text = t; isAllCaps = false; textSize = 13f; setOnClickListener { onClick() }
+            setTextColor(if (primary) Color.BLACK else cyan)
+            background = if (primary) shape(cyan, cyan) else shape(Color.parseColor("#0B1417"), Color.parseColor("#4400E5FF"))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) }
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+        }
         fun field(key: String, hint: String, value: String, secret: Boolean = false) = EditText(this).apply {
             this.hint = hint; setText(value); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textSize = 13f; setSingleLine()
             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            background = shape(Color.parseColor("#0B1417"), Color.parseColor("#22FFFFFF"), 12f)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) }
             fields[key] = this
         }
+        fun section(title: String, sub: String = "") {
+            col.addView(text(title, 16f, cyan).apply { setTypeface(typeface, android.graphics.Typeface.BOLD); setPadding(0, dp(22f), 0, dp(2f)) })
+            if (sub.isNotBlank()) col.addView(text(sub, 12f, Color.GRAY))
+        }
 
-        col.addView(text("Vishnu Room Hub", 26f, Color.parseColor("#22E5FF")))
+        col.addView(text("Vishnu Room Hub", 26f, cyan).apply { setTypeface(typeface, android.graphics.Typeface.BOLD) })
         col.addView(text("Is phone ko charger par rakhein. Niche ka Security Token Commander app ke Vault mein 'Room Hub Security Token' mein daalein.", 13f, Color.LTGRAY))
         col.addView(text("Security Token (dabakar copy):", 12f, Color.GRAY))
         col.addView(TextView(this).apply {
@@ -51,6 +66,7 @@ class HubActivity : Activity() {
         val state = text("", 13f, Color.LTGRAY)
         col.addView(state)
 
+        section("Setup (ek baar)")
         col.addView(button("1. Permissions do (camera + mic + notification)") {
             requestPermissions(
                 if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
@@ -67,10 +83,10 @@ class HubActivity : Activity() {
         col.addView(button("4. Screen off par bhi sunne ke liye: 'Autostart / Background' allow karo") {
             try { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) } catch (_: Exception) {}
         })
-        col.addView(button("START Hub") { saveFields(); cfg.autoStart = true; HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
+        col.addView(button("START Hub", primary = true) { saveFields(); cfg.autoStart = true; HubService.start(this); state.text = "Hub chalu. Phone restart ke baad ye app ek baar kholna zaroori hai (Android camera ka niyam)." })
         col.addView(button("STOP Hub") { cfg.autoStart = false; HubService.stop(this); state.text = "Hub band." })
 
-        col.addView(text("Awaaz se control (room mein bolkar light/pankha chalao)", 13f, Color.LTGRAY))
+        section("Awaaz se control", "Room mein bolkar light / pankha chalao")
         val voiceState = text("", 12f, Color.GRAY)
         col.addView(android.widget.CheckBox(this).apply {
             text = "Voice assistant chalu (mic hamesha sunega)"; setTextColor(Color.WHITE); isChecked = cfg.voice
@@ -92,32 +108,30 @@ class HubActivity : Activity() {
         col.addView(voiceState)
         col.addView(button("Voice test: Hub se bulwao") { HubService.core?.speak("Namaste, main Vishnu hub hoon. Boliye.") ?: run { state.text = "Pehle START Hub dabayein" } })
 
-        col.addView(text("Telegram / Firebase (ya Commander se 'Hub ko settings bhejo')", 13f, Color.LTGRAY))
+        section("Remote (Telegram / Firebase)", "Ya Commander se 'Hub ko settings bhejo'")
         col.addView(field("tg_token", "Telegram Bot Token", cfg.tgToken, true))
         col.addView(field("tg_owner", "Owner Chat ID", cfg.tgOwner))
         col.addView(field("firebase", "Firebase Realtime DB URL", cfg.firebase))
 
-        col.addView(text("Switch drivers (HTTP URL, jo relay/plug ko chalaye: Shelly, Tasmota, ESP...)", 13f, Color.LTGRAY))
+        section("Switches (light / pankha...)", "Har switch ka HTTP URL daalo (Shelly, Tasmota, ESP relay). Phir niche ON/OFF dabakar test karo.")
         SwitchNames.all.forEach { n ->
-            col.addView(field("sw_${n}_on", "$n ON URL  http://192.168.x.x/...", cfg.switchUrl(n, true)))
-            col.addView(field("sw_${n}_off", "$n OFF URL", cfg.switchUrl(n, false)))
-        }
-        col.addView(text("Switch test (pehle URL Save karein):", 12f, Color.GRAY))
-        SwitchNames.all.forEach { n ->
+            col.addView(text(VoiceParse.label(n), 14f, Color.WHITE).apply { setPadding(0, dp(12f), 0, 0) })
+            col.addView(field("sw_${n}_on", "ON URL  http://192.168.x.x/...", cfg.switchUrl(n, true)))
+            col.addView(field("sw_${n}_off", "OFF URL", cfg.switchUrl(n, false)))
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             listOf(true, false).forEach { on ->
-                row.addView(button("$n ${if (on) "ON" else "OFF"}") {
+                row.addView(button("${VoiceParse.label(n)} ${if (on) "ON" else "OFF"}") {
                     saveFields()
                     val c = HubService.core
                     if (c == null) state.text = "Pehle START Hub dabayein" else Thread {
                         val r = kotlinx.coroutines.runBlocking { c.exec(com.vishnu.hubproto.Cmd.SWITCH, mapOf("name" to n, "on" to on)) }
                         runOnUiThread { state.text = (if (r.ok) "✓ " else "✗ ") + r.msg }
                     }.start()
-                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6f) })
             }
             col.addView(row)
         }
-        col.addView(button("Save settings") { saveFields(); state.text = "Saved." })
+        col.addView(button("Save settings", primary = true) { saveFields(); state.text = "Saved." })
 
         // Saare controls screen ke left 60% hisse mein; baaki 40% khaali.
         val scroll = ScrollView(this).apply { setBackgroundColor(Color.BLACK); isFillViewport = true; addView(col) }
@@ -136,6 +150,9 @@ class HubActivity : Activity() {
         }
         voiceState.post(tick)
     }
+
+    private fun dp(v: Float) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = dp(v.toFloat())
 
     /** Camera permission baad mein mili to chalti service ko dobara shuru karo (camera type ke saath). */
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
